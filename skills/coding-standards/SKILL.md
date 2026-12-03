@@ -4,13 +4,13 @@ description: >-
   Diretrizes canônicas de qualidade de código, Clean Code, arquitetura, testes, tipagem,
   documentação e logging. DEVE ser ativada e seguida obrigatoriamente SEMPRE que for escrever,
   implementar, refatorar, criar ou modificar código (funções, classes, arquivos, testes e módulos)
-  em qualquer linguagem ou framework, e serve como referência obrigatória para auditorias e revisões de código.
+  em qualquer linguagem ou framework. Em code reviews, priorize a skill code-review para critérios de risco e escopo.
 ---
 
 # Padrões de Código e Engenharia de Software (Coding Standards)
 
 Este documento define os padrões canônicos e obrigatórios de qualidade de código, boas práticas de engenharia e arquitetura.
-Deve ser seguido **sempre que for escrever, implementar ou refatorar código**, e serve como critério formal na execução de **Code Reviews**.
+Deve ser seguido **sempre que for escrever, implementar ou refatorar código**. Durante **Code Reviews**, prevalecem os princípios pragmáticos e orientados a risco da skill `code-review` (não use estas métricas como checklist dogmático em PRs existentes).
 
 ---
 

@@ -1,170 +1,118 @@
 ---
 name: code-review
-description: "Executa code reviews aprofundados identificando bugs, inconsistências, duplicações de código, violações do paradigma funcional e melhores práticas de Expo/React/TypeScript. Classifica os apontamentos em CRÍTICO, ALTO, MÉDIO e BAIXO, sem listar pontos positivos. Deve ser ativada sempre que o usuário pedir um code review (ex: 'code review', 'faça o review', 'revise o código', 'analise essa branch/pr')."
+description: "Executa code reviews objetivos e pragmáticos focados em bugs reais, regressões, segurança, contratos quebrados e manutenibilidade prática. Classifica apenas por risco real (BLOQUEANTE, IMPORTANTE, OPCIONAL), respeitando os padrões existentes do repositório e evitando overengineering. Ativar quando o usuário pedir code review (ex: 'code review', 'faça o review', 'revise o código', 'analise essa branch/pr')."
 ---
 
 # Code Review Skill
 
-Esta skill define o fluxo padronizado para execução de **Code Reviews** rigorosos, técnicos e focados em problemas e manutenibilidade.
+Executa code reviews **objetivos, cirúrgicos e orientados a risco real**, como um engenheiro sênior revisando um PR para merge — não como um linter humano.
 
 > [!IMPORTANT]
-> **Diretrizes Fundamentais:**
-> 1. **Zero "Fluff" / Sem Pontos Positivos:** O objetivo é identificar problemas, inconsistências e riscos. Não inclua elogios ou listas de aspectos positivos. Vá direto aos pontos que precisam de correção ou melhoria.
-> 2. **Classificação Estrita de Severidade:** Todo problema encontrado DEVE ser categorizado em um dos 4 níveis: `CRÍTICO`, `ALTO`, `MÉDIO` ou `BAIXO`.
-> 3. **Não Alterar a Branch de Trabalho:** Se o review for de outra branch, **NUNCA** execute `git checkout` ou `git switch`. Inspecione sempre em modo somente leitura (via `git diff`, `git show`, `git log`).
-> 4. **Paradigma Funcional no Ecossistema React / Frontend:** Em código React, React Native e frontend, considere a programação funcional (imutabilidade, pureza, transformações declarativas com `map`/`filter`/`reduce`, composição) como padrão obrigatório para evitar mutações de estado e problemas de re-render. Em backend, scripts ou linguagens onde loops imperativos são idiomáticos, respeite as convenções naturais da linguagem.
-> 5. **Padrões Canônicos de Engenharia (`coding-standards`):** Audite obrigatoriamente sob as diretrizes da skill [coding-standards](file:///Users/joaopaulodarosa/.gemini/config/skills/coding-standards/SKILL.md): funções de lógica/handlers de 4-20 linhas, componentes React tratados como unidades de UI/arquivo (avaliados por coesão, extração de lógica para Custom Hooks e teto de tela/arquivo < 500 linhas), SRP, nomes específicos (< 5 grep hits, sem `data`/`handler`/`Manager`), tipagem 100% explícita (sem `any`/`Dict`), early returns (máx 2 níveis de indentação), exceções com valor e formato esperado, docstrings públicas com exemplo, testes F.I.R.S.T com classes Fake nomeadas, injeção de dependências e logging estruturado em JSON.
-> 6. **Consultar Skills do Expo quando Pertinente:** Se o código envolver React Native/Expo (`app/`), utilize as diretrizes das skills instaladas (`expo-native-ui`, `expo-animation`, `expo-data-fetching`, `expo-router`, `expo-design-system`, `expo-ui`, etc.).
+> **Princípios Inegociáveis:**
+>
+> 1. **Zero Fluff:** Não liste elogios nem pontos positivos. Vá direto ao que precisa de atenção.
+> 2. **Respeite o Repositório (Brownfield-First):** Avalie o código dentro das convenções, stack e maturidade _já existentes_ no projeto. Nunca sugira migrar arquitetura, adicionar ferramentas novas ou "configurar suíte de testes" no meio de um PR de feature.
+> 3. **Simplicidade acima de Dogmatismo:**
+>    - **Não imponha limite arbitrário de linhas** para funções ou componentes. Só sugira extração se houver complexidade real que dificulta entender ou corrigir um bug.
+>    - **Regra dos 3 (Anti-abstração prematura):** Não peça para abstrair código duplicado que aparece em apenas 2 lugares simples, a menos que contenha regra de negócio crítica com alto risco de divergência.
+>    - **Sugestões mínimas:** Sempre proponha a correção mais simples e localizada possível, sem reescrever código saudável ao redor.
+>    - **Precedência no Review:** Em code reviews, estes princípios prevalecem sobre regras estilísticas, limites de linhas ou exigências dogmáticas de outras skills (como `coding-standards`).
+> 4. **Não substitua Linters:** Ignore formatação, imports mortos triviais, estilo de nomenclatura subjetivo ou preferências estéticas que não causam confusão real.
+> 5. **Somente Leitura no Git:** Se o review for de outra branch, **NUNCA** execute `git checkout` ou `git switch`. Use apenas `git diff`, `git show`, `git log` e `git status`.
 
 ---
 
 ## Fluxo de Execução
 
-### Passo 1 — Identificação do Alvo (Branch / Arquivos)
+### Passo 1 — Identificação do Alvo
 
-Antes de inspecionar o código, verifique se o alvo do review está evidente no prompt:
-
-1. **Se a intenção já estiver clara:**
-   - Exemplo: "revise a branch feat/xyz", "revise o PR #123", "revise o arquivo User.tsx", "revise o que alterei localmente".
-   - Proceda diretamente com a coleta de diffs do alvo especificado.
-2. **Se a intenção NÃO estiver clara:**
-   - Pergunte interativamente ao usuário antes de iniciar a análise, apresentando as opções:
-     - **Opção 1:** Alterações locais não commitadas / staged da branch atual (`git diff` / `git diff --staged`).
-     - **Opção 2:** Commits da branch atual em relação à branch base (`origin/stage` ou `origin/main`).
-     - **Opção 3:** Uma branch específica (solicitando o nome da branch).
+1. **Se o alvo estiver claro no prompt** (branch, PR, arquivos, alterações locais): avance direto para o Passo 2.
+2. **Se não estiver claro**, pergunte antes de analisar:
+   - **Opção 1:** Alterações locais não commitadas / staged (`git diff` / `git diff --staged`).
+   - **Opção 2:** Commits da branch atual contra a base (`origin/stage` ou `origin/main`).
+   - **Opção 3:** Uma branch específica (solicitar nome).
 
 ---
 
 ### Passo 2 — Coleta de Diffs e Contexto
 
-Colete os diffs e arquivos relevantes **sem alterar a branch do usuário**:
+Colete o diff em modo somente leitura e verifique a working tree (`git status --short`) tanto para detectar sujeira acidental quanto para inspecionar arquivos novos (`??`) ainda não incluídos no `git diff HEAD`:
 
-- **Para outra branch (modo somente leitura):**
-  ```bash
-  # Identifique a base comum (merge-base)
-  git merge-base <branch-alvo> origin/stage
-  # Verifique os arquivos modificados
-  git diff --stat <base>..<branch-alvo>
-  # Inspecione o diff detalhado
-  git diff <base>..<branch-alvo>
-  ```
-- **Para a branch atual:**
-  ```bash
-  # Diff contra a base
-  git diff origin/stage...HEAD
-  # Ou diff local não commitado
-  git diff HEAD
-  ```
+```bash
+# Outra branch
+git merge-base <branch-alvo> origin/stage
+git diff --stat <base>..<branch-alvo>
+git diff <base>..<branch-alvo>
 
-Identifique as áreas impactadas:
-- Se tocar no aplicativo móvel (`app/`), considere as convenções das skills do Expo.
-- Se tocar no frontend web (`frontend/`), avalie CSS modules, acessibilidade, Vite e assets.
-- Se tocar no backend (`backend/`), avalie migrações de banco, idempotência, schemas e tipagem.
+# Branch atual
+git diff origin/stage...HEAD
+# Ou local
+git diff HEAD
+```
+
+Leia arquivos relacionados fora do diff **apenas quando necessário** para rastrear efeitos colaterais reais (ex.: providers, interceptors, rotas, contratos de API).
 
 ---
 
-### Passo 3 — Critérios de Análise
+### Passo 3 — O que Auditar (em ordem de prioridade)
 
-Analise cada alteração sob os seguintes pilares:
-
-#### 1. Paradigma Funcional (FP — Exclusivo para React / Frontend)
-> **Escopo**: Esta checagem é restrita a código React, React Native e ecossistema frontend/UI (`app/`, `frontend/`). Para backend ou scripts (ex: Python, Go), loops imperativos são válidos e aceitos se idiomáticos na linguagem.
-
-- **Imutabilidade:**
-  - Evitar mutações diretas em arrays ou objetos (`.push()`, `.splice()`, `obj.prop = val`).
-  - Utilizar operações imutáveis (`[...arr, item]`, `{ ...obj, prop: val }`, `.map()`, `.filter()`, `.concat()`, `.toSorted()`).
-  - Em React, garantir que objetos/arrays de estado ou refs nunca sofram mutações diretas.
-- **Funções Puras & Determinismo:**
-  - Funções de transformação de dados, regras de negócio e utilitários devem ser puras (mesmas entradas sempre produzem as mesmas saídas, sem efeitos colaterais em variáveis externas).
-  - Isolar efeitos colaterais (chamadas de rede, timers, manipulação de storage/DOM) em hooks dedicados (`useEffect`, React Query, services).
-- **Abordagem Declarativa vs Imperativa:**
-  - Preferir métodos funcionais de lista (`map`, `filter`, `reduce`, `flatMap`, `some`, `every`, `find`) sobre loops imperativos (`for`, `while`, `for..in`) com acumuladores mutáveis (`let temp = ...`).
-  - Funções pequenas com responsabilidade única (SRP), com composição clara e legível.
-- **Ausência de Classes com Estado Mutável Oculto:**
-  - Preferir tipos/interfaces e funções puras sobre classes com métodos alterando propriedades de `this`.
-- **Early Returns & Fluxo Linear:**
-  - Evitar aninhamento excessivo de `if/else`. Favorecer guard clauses e early returns (máximo 2 níveis de indentação).
-
-#### 2. Padrões de Código e Engenharia (Skill `coding-standards`)
-- **Tamanho e Responsabilidade (SRP):**
-  - Funções regulares, métodos utilitários e handlers entre 4 e 20 linhas. Apontar funções de lógica > 20 linhas para refatoração.
-  - **Componentes React (UI)**: Representam a entidade visual/arquivo e **NÃO** devem ser limitados a 20 linhas. Avaliar se componentes de tela (> 250 linhas) ou visuais (> 120 linhas) possuem acoplamento de estado que deveria ser extraído para **Custom Hooks** ou JSX que deveria ser modularizado em sub-componentes.
-  - **Custom Hooks (`use*`)**: Focados e coesos (idealmente < 50 linhas).
-  - Arquivos < 500 linhas.
-  - Uma única responsabilidade por função e por módulo/arquivo.
-- **Nomenclatura e Tipagem:**
-  - Nomes específicos e expressivos (< 5 grep hits no codebase).
-  - Proibidos nomes genéricos: `data`, `handler`, `Manager`, `info`, `helper`.
-  - Tipagem 100% explícita: sem `any`, sem `Dict` genérico, sem funções com parâmetros ou retornos implícitos.
-- **Exceções Semânticas:**
-  - Exceções devem conter o valor causador (`offending value`) e o formato esperado (`expected shape`).
-- **Comentários e Documentação:**
-  - Preservar comentários existentes nas refatorações.
-  - Comentários devem explicar o PORQUÊ e não o QUÊ.
-  - Docstrings obrigatórias em funções públicas (intenção + 1 exemplo prático de uso).
-  - Referência a issues/commits quando um ajuste contorna bugs ou limitações externas.
-- **Testes Automatizados (F.I.R.S.T):**
-  - Toda nova função possui teste unitário correspondente?
-  - Correções de bug incluem teste de regressão?
-  - Mocks de I/O externo usam **Fake Classes nomeadas** (sem stubs inline opacos)?
-- **Dependências & Arquitetura:**
-  - Dependências injetadas por parâmetro/construtor (sem globais/imports diretos de serviços).
-  - Bibliotecas de terceiros encapsuladas por interface/wrapper do projeto (*Boundary Pattern*).
-- **Logging & Formatação:**
-  - Logs de depuração/observabilidade em JSON estruturado (texto plano apenas em CLI).
-  - Formatação aderente ao formatador padrão do projeto (`prettier`, `biome`, etc.).
-
-#### 3. Duplicação de Código (DRY)
-- Blocos de lógica repetidos ou equivalentes em múltiplos componentes/arquivos.
-- Formatações de strings, datas, máscaras ou cálculos repetidos que deveriam estar em utilitários ou hooks compartilhados.
-- Componentes com layouts ou comportamentos redundantes que poderiam ser unificados com props de variação.
-
-#### 4. Integração com Skills do Expo (quando aplicável ao `app/`)
-- **`expo-native-ui`**: Uso apropriado de componentes nativos, Safe Area insets, acessibilidade, fontes do sistema e respeito às diretrizes de plataforma (iOS HIG e Android Material).
-- **`expo-animation`**: Animações feitas no thread nativo via Reanimated/Gesture Handler; evitar animações na thread JS; uso adequado de springs vs timings.
-- **`expo-router`**: Navegação declarativa, tratamento de parâmetros de rotas, layouts e stacks nativos.
-- **`expo-data-fetching`**: Gerenciamento de cache via React Query, tratamento dos estados `isLoading`, `isError`, `data`, offline-first e retry.
-- **`expo-design-system`**: Uso consistente de tokens de tema (cores, espaçamentos, tipografia), evitando estilos inline hardcoded ou cores mágicas dispersas.
-- **`expo-ui`**: Uso de componentes nativos modernos (ex: SwiftUI/Jetpack Compose) quando aplicável.
-
-#### 5. Bugs, Regressões e Inconsistências
-- Classes ausentes em CSS Modules ou seletores quebrados.
-- Tratamento ausente de valores nulos/undefined (`null check`, optional chaining).
-- Regressões em fallbacks ou telas de estado vazio (ex: listas vazias, rotas não encontradas).
-- Listeners ou timers que não são limpos no desmonte (`removeEventListener`, `clearInterval`).
-- Problemas de sincronização de estado e re-renders desnecessários.
-
-#### 6. Higiene de Código e Dependências
-- Imports mortos (`dead imports`) e variáveis não utilizadas.
-- Classes CSS declaradas mas nunca utilizadas no JSX.
-- Commits acidentais de arquivos compilados (`lib/`, `dist/`, `*.map`).
-- Arquivos de mídia pesados adicionados sem compressão.
+1. **Corretude, Contratos e Fluxo (Prioridade Máxima):**
+   - Bugs lógicos, race conditions, estados travados (ex.: loading infinito, modal órfão), ordem incorreta de operações síncronas/assíncronas.
+   - Edge cases prováveis: valores nulos/vazios, parâmetros de URL malformados, falhas de rede/SDK sem fallback, regressões em estados vazios/404, comportamentos específicos de plataforma (iOS/Safari, Android).
+   - Contratos entre camadas e tipagem em fronteiras: códigos de erro, schemas, rotas, cookies ou storage inconsistentes entre frontend e backend; `any`, casts inseguros (`as ...`) ou `@ts-ignore` mascarando risco real em payloads externos ou contratos públicos.
+   - Backend e persistência (quando aplicável): migrações de banco destrutivas, irreversíveis ou com lock perigoso; falta de idempotência em operações sujeitas a retry/duplicação.
+2. **Segurança, Dados e Higiene de Commit:**
+   - Autenticação e autorização (rotas sem proteção, checagem de permissão ausente, IDOR), exposição de segredos, validações de redirect/input realmente exploráveis, perda ou corrupção de dados.
+   - Arquivos fora de escopo, mocks locais, `console.log` sensível ou artefatos compilados prontos para vazar no commit.
+3. **Ciclo de Vida, UI e Performance Real (React / React Native / Web):**
+   - Mutações diretas de estado, props ou dados em cache (ex.: React Query) que quebram renderização/sincronização, `useEffect` com dependências instáveis causando loops ou execuções indevidas, listeners/timers sem cleanup, `setState` após unmount quando relevante para a versão do React usada no repo.
+   - Frontend Web: classes ausentes/quebradas em CSS Modules (falha silenciosa de estilo) e regressões reais de acessibilidade funcional (ex.: controles interativos inacessíveis por teclado/leitor de tela).
+   - Se envolver `app/` (Expo/React Native), consulte as skills de Expo instaladas **apenas** para problemas com impacto real (animação travando JS thread, Safe Area quebrada, navegação incorreta, estados de erro/cache ausentes).
+4. **Testes (Condicional ao Projeto):**
+   - Só aponte falta de testes se o repositório **já possuir** suíte de testes ativa para aquela camada/módulo e o PR alterar lógica crítica ou corrigir bug sujeito a regressão.
+5. **Manutenibilidade Prática (Somente Alto Risco):**
+   - Regra de negócio crítica duplicada com alto risco de divergência (respeitando a Regra dos 3 para código simples) ou acoplamento/complexidade que torne um fluxo crítico difícil de entender ou corrigir sem introduzir bugs.
 
 ---
 
-### Passo 4 — Estrutura e Formatação do Relatório
+### Passo 4 — Regras de Filtragem e Agrupamento
 
-O relatório DEVE ser apresentado no formato abaixo, omitindo seções vazias caso não haja apontamentos para determinada severidade:
+Antes de escrever o relatório, aplique este filtro rigoroso:
+
+- **Agrupe por arquivo ou causa raiz:** Se o mesmo arquivo tiver 2 problemas resolvidos na mesma edição, consolide em **um único apontamento** em vez de espalhá-los em seções diferentes.
+- **Corte o ruído:** Se um apontamento for puramente "eu escreveria diferente" ou exigir criar mais código do que simplifica, **remova-o**.
+- **Orçamento de Opcionais:** No máximo **3 itens** na seção `OPCIONAL`, em 1 a 2 linhas cada, sem snippets longos.
+
+---
+
+### Passo 5 — Formato do Relatório
+
+Omita seções vazias. Comece sempre com um veredito de 1 linha.
 
 ```markdown
 # 🔍 Code Review
 
-## 🔴 CRÍTICO
-*(Bugs bloqueantes, crashes, vazamentos de memória, falhas de segurança, perda de dados, bug fix sem teste de regressão)*
-- **[Arquivo:Linha](file:///caminho/do/arquivo#L10)**: Título sucinto do problema
-  - **Problema**: O que está incorreto ou perigoso.
-  - **Impacto**: Consequência direta na aplicação ou para o usuário.
-  - **Sugestão de Correção**: Snippet de código ou diff demonstrando a solução funcional recomendada.
+**Resumo:** X bloqueante(s), Y importante(s), Z opcional(is) — [recomendação direta: pronto para merge / corrigir bloqueantes antes do merge].
 
-## 🟠 ALTO
-*(Bugs de regra de negócio, regressões importantes de UX, novas funções sem testes unitários, tipagem `any`/frouxa em contratos públicos, bibliotecas de terceiros acopladas diretamente sem abstração, re-renders excessivos, problemas de sincronização de estado, mutações imperativas severas)*
-- **[Arquivo:Linha](file:///caminho/do/arquivo#L25)**: ...
+## 🔴 BLOQUEANTE
 
-## 🟡 MÉDIO
-*(Funções de lógica/handlers > 20 linhas, componentes React com lógica/efeitos não extraídos para Custom Hooks ou componentes excessivamente inflados (> 250 linhas), arquivos > 500 linhas, violação de SRP, duplicação de código relevante, aninhamento > 2 níveis/falta de early return, mutações/efeitos colaterais em código React onde deveria ser funcional/puro, stubs inline ao invés de classes Fake nomeadas, exceções sem valor causador/shape esperado, logging não estruturado em observabilidade, classes CSS ausentes, desvios das diretrizes Expo)*
-- **[Arquivo:Linha](file:///caminho/do/arquivo#L40)**: ...
+_(Impede merge: bugs reais, crashes, segurança/autorização, migração perigosa, corrupção/perda de dados, risco de vazar mock/arquivo fora de escopo no commit)_
 
-## 🔵 BAIXO
-*(Nomenclaturas genéricas como data/handler/Manager, comentários explicando o quê em vez de por quê, falta de docstring com exemplo em função pública, código morto/imports não utilizados, inconsistências de nomenclatura, melhorias cosméticas ou de formatação)*
-- **[Arquivo:Linha](file:///caminho/do/arquivo#L55)**: ...
+- **[Arquivo:Linha](file:///caminho/do/arquivo#L10)** — Título direto
+  - **Problema e Impacto:** Explicação concisa do que quebra e o que o usuário sofre.
+  - **Correção:** Snippet mínimo e cirúrgico (apenas o trecho necessário).
+
+## 🟠 IMPORTANTE
+
+_(Corrigir antes do merge ou em follow-up imediato: edge cases prováveis, UX/CSS quebrados, contratos frouxos, race conditions menores, memory leaks, duplicação de regra crítica, testes ausentes em projeto que já testa essa camada)_
+
+- **[Arquivo:Linha](file:///caminho/do/arquivo#L25)** — Título direto
+  - **Problema e Impacto:** ...
+  - **Correção:** ...
+
+## ⚪ OPCIONAL
+
+_(Máximo 3 itens curtos. Ignorar se não houver nada realmente útil.)_
+
+- **[Arquivo:Linha](file:///caminho/do/arquivo#L40)** — Sugestão direta em 1 frase.
 ```

@@ -7,8 +7,8 @@
       "plugins/expo/skills",
       "plugins/expo-experiments/skills"
     ],
-    "last_sync": "2026-12-11T02:18:52.067710+00:00",
-    "last_commit": "612db15b0997d15eb5632e768a85fd5c10d6e25f"
+    "last_sync": "2026-12-12T02:07:40.433522+00:00",
+    "last_commit": "6ec5639dbb9c75b2e5ee89ff7f0b2c1c0bae9f1f"
   },
   "vercel": {
     "repo": "https://github.com/vercel-labs/agent-skills.git",
@@ -20,7 +20,7 @@
     "include": [
       "vercel-react-best-practices"
     ],
-    "last_sync": "2026-11-26T01:12:19.047182+00:00",
-    "last_commit": "5a37a6329fbad3666c3207392a6a7c0110e92efb"
+    "last_sync": "2026-12-12T02:07:40.933512+00:00",
+    "last_commit": "18e8440f8e9eebe072fe1617bf19af957e942a97"
   }
 }

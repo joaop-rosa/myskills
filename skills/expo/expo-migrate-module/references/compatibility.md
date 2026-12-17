@@ -1,8 +1,10 @@
 # Expo Modules API 2.0 Compatibility Checks
 
-The Expo Modules API 2.0 design and implementation evolve across three packages: the `expo-modules-macros` compiler plugin, `expo-modules-core`, and `expo-modules-jsi`. Verify the installed dependencies instead of relying on an SDK-number claim.
+On Apple platforms, the Expo Modules API 2.0 design and implementation evolve across three packages: the `expo-modules-macros` compiler plugin, `expo-modules-core`, and `expo-modules-jsi`. Verify the installed dependencies instead of relying on an SDK-number claim. The Kotlin API is not in these packages. See [Android capabilities](#android-capabilities).
 
 A fourth package, `expo-modules-cli`, provides the `expo-modules` command for module authors. `expo` depends on it and exposes the command as its own bin, so every project that depends on `expo` has it. Its `swift:check` and `swift:expand` commands run the macros of the installed `expo-modules-macros` version on Swift sources, without a build. See "Inspect the generated code".
+
+The macro and scanner checks apply to Swift. For Android, check the [capabilities](#android-capabilities), [migration hazards](#android-hazards), [classpath discovery](#android-classpath-discovery), and [app build](#android-build).
 
 ## Find the actual declarations
 
@@ -75,6 +77,12 @@ Treat these as independent capabilities. Confirm each by compiling a minimal mem
 
 If a capability cannot be confirmed, keep that item in the 1.0 DSL.
 
+### Android capabilities
+
+The Kotlin API is not in `node_modules`. `node_modules/expo-modules-core/android/build.gradle` pins it with `expoModulesV2Version` (`0.3.2` in SDK 59) and gets it from Maven Central as `io.github.expo:expo-modules-v2-react`. To read the declarations, open `expo-modules-v2-react-<version>-sources.jar` from `https://repo1.maven.org/maven2/io/github/expo/expo-modules-v2-react/<version>/`. The `v2` Gradle flag is in `expo-module-gradle-plugin/src/main/kotlin/expo/modules/plugin/gradle/ExpoModuleExtension.kt` of `expo-modules-core`.
+
+Also check the [migration map](migration-map.md) for limits on signatures, constructors, lifecycle hooks, static members, and views. If a feature is missing, keep the entire Kotlin class and its registration on 1.0.
+
 ## Known migration hazards
 
 Use this only as a warning list; installed source wins.
@@ -82,7 +90,7 @@ Use this only as a warning list; installed source wins.
 - Async threading changed architecturally, not just syntactically: a 2.0 `async` member starts on the JS thread and leaves it at the first suspension point, where a 1.0 `AsyncFunction` never ran there. A verbatim migration can move blocking work onto the JS thread with no signature change. `@JS(.concurrent)` restores the 1.0 behavior. In Swift 6 language mode, `.concurrent`, `.withAsync`, and a detached `Task` need the module or shared object to be `@unchecked Sendable`, which `@ExpoModule` and `@SharedObject` add. See the threading section in `references/migration-map.md`.
 - Same-JS-name `@JS` overload grouping and dispatch were designed but never built. The plugin reports two `@JS` members with one JS name on one object as a build error. A shared object's static and instance members bind onto different JS objects, so they can share a name.
 - `@Union` decoding is first-match in case-declaration order, so preserving a 1.0 `Either`'s type order is part of the contract. See the unions section in `references/migration-map.md`.
-- Decode errors lacked the 1.0 argument-index wrapper. This affects diagnostics rather than call semantics, but tests asserting exact messages may fail.
+- Argument errors change their `code` and message. JS code or tests that compare `error.code` or a message break. Errors that the body throws keep their code but lose the 1.0 message prefix. See "Error changes" below.
 - 2.0 views are experimental. A 2.0 SwiftUI view renders only inside an `@expo/ui` `<Host>`, and a 2.0 view can't size itself. When the module still has a DSL view with the same name, core does not register the 2.0 view.
 - `@Event(sync:)` does not exist. The `.inline` and `.blocking` options run the listeners before the call returns, and an event with either option can reach the listeners before events sent earlier without one.
 - A `@MainActor` `@JS` function on a shared object returns a promise, also when it is synchronous.
@@ -93,6 +101,36 @@ Use this only as a warning list; installed source wins.
 - Core reads the `@ExpoModule` name only when the module has no `Name(...)` entry. In mixed mode a leftover `Name(...)` wins, so a mismatch between the two names is silent.
 - A no-payload `@Event` (`() -> Void`) sends `undefined`. A 1.0 `sendEvent("name")` without a body sent `{}`.
 - `OnAppContextDestroys` has no 2.0 hook. It stays in `definition()`. `OnAppEntersForeground`, `OnAppBecomesActive`, and `OnAppEntersBackground` map to hooks.
+- The listening hooks run once per event and synchronously on the JS thread. A 1.0 module-wide `OnStartObserving` ran only for the first event with a listener, and later on a background queue. See "Listening hooks" in `references/migration-map.md`.
+- 1.0 ran each `AsyncFunction` with a synchronous closure and no `.runOnQueue` on one serial queue. `.concurrent` bodies do not use it, so two calls can overlap. An `AsyncFunction` with an `async` closure never used that queue.
+- A `@JS` override of `SharedObject.init()` needs `nonisolated`. The error shows only in a build, not in `swift:check`.
+
+### Error changes
+
+The 2.0 bindings make their own argument errors. On iOS, a wrong argument count throws `Exceptions.ArgumentsRangeMismatch` (`CommonExceptions.swift` in `expo-modules-core`). Other Swift errors reach JS as a plain `Error` (`JavaScriptError.from(_:in:)` in `expo-modules-jsi`).
+
+| Case | 1.0 iOS | 2.0 iOS | 1.0 Android | 2.0 Android |
+| --- | --- | --- | --- | --- |
+| Too few arguments | `ERR_INVALID_ARGS_NUMBER` | `ERR_ARGUMENTS_RANGE_MISMATCH` | `ERR_INVALID_ARGS_NUMBER` | no code |
+| Wrong argument type | `ERR_ARGUMENT_CAST` | no code, an `Error` whose message starts with `TypeError:` | `ERR_UNEXPECTED` | no code |
+| `CodedException` thrown by the body | its code | its code | its code | its code |
+
+The messages change too. In these patterns, `<f>` is the JS function name, `<M>` is the module name, `<n>` and `<m>` are argument counts, and `\n` is a line break:
+
+- Too few arguments: 1.0 says `Calling the '<f>' function has failed\n→ Caused by: Received <m> arguments, but <n> was expected` on iOS, with `Call to function '<M>.<f>' has been rejected.` as the first line on Android. 2.0 says `'<f>' takes <n> argument(s), but received <m>` on iOS and `<f> expects <n> argument(s), but received <m>` on Android.
+- Wrong argument type: 2.0 iOS says `TypeError: Value cannot be represented as <Type>`, and 2.0 Android says `Expected a number, got a string` for a string passed as a number. Neither names the argument or the record field, as the 1.0 iOS message did.
+- A thrown `CodedException` loses the 1.0 first line and the `\n→ Caused by: ` before its message. Only its own message is left.
+- After the first read, assignment to a migrated constant (`@JS(.cached)` on iOS, `@JS @Constant` on Android) says `Cannot assign to read-only property '<name>'`. The 1.0 `Constant` said `Cannot assign to property '<name>' which has only a getter`. A getter-only `@JS` property keeps the 1.0 message.
+
+Search the JS sources and tests for `.code` and `.message` checks on calls into the module. Report each one in the handoff, because the migration changes what it sees.
+
+### Android hazards
+
+- A Kotlin class cannot keep DSL entries after it switches base classes. Confirm that siblings on 1.0 still resolve through the module list.
+- A Kotlin event emitted on the JS thread invokes listeners immediately, before the emitting call returns. 1.0 always delivered later, and SDK 59 has no option to keep that. Check reentrant calls, listener cleanup, and JS code that sets state after the call. If JS depends on the 1.0 timing, keep the class on 1.0, or get the user's approval for the change.
+- The event `onStartObserving` and `onStopObserving` callbacks run before `addListener` and `remove()` return. 1.0 ran them after.
+- A React Native `LifecycleEventListener` that replaces `OnActivityEntersBackground` and similar components can register only lazily, so it misses app state changes before the first use of the module.
+- The module context is unavailable during construction. Check initialization timing and access to scoped services.
 
 ## Macro features that affect a migration
 
@@ -179,6 +217,10 @@ The script resolves `expo`, then `expo-modules-core` from it, then `expo-modules
 
 `scanExports` reports the macro-declared surface under `exports`: `modules`, `sharedObjects`, `classes`, `records`, `enums`, `unions`, and `views`. Each module lists its `functions`, `properties`, `events` (with `jsName`, `payload`, and `dispatch`), and `classes`. Compare it against the inventory from step 1. It does not report members that stay in the DSL.
 
+### Android classpath discovery
+
+Keep 1.0 classes, services, publication settings, `platforms`, and the Apple config intact. The Kotlin compiler plugin discovers `@ExpoModule` classes on the compile classpath when `expo` builds. In `expo-module.config.json`, remove the migrated class's fully qualified entry from `android.modules` or the matching `android.projects[].modules`. Entries can be strings or objects with a `class` field. Drop the list if empty. Never register the same JS name through both paths.
+
 ## Inspect the generated code
 
 `expo-modules-cli` has two commands that run the macros on Swift sources without a build. Both find the `expo-modules-macros` version through the package's `expo` and `expo-modules-core`, which is the version the iOS build compiles with. Run them from the module package root:
@@ -203,8 +245,24 @@ Use the target project's own commands. A robust sequence is:
 1. Run macro/unit tests if working inside the macros package.
 2. Run `npx --no-install expo-modules swift:check ios` on the module's iOS sources.
 3. Compile the migrated native module against the installed core.
-4. Re-run CocoaPods installation when plugin dependencies or injection changed.
+4. Re-run CocoaPods installation when plugin dependencies or injection changed. An app that uses Swift Package Manager for React Native, such as an SDK 59 example app made by `create-expo-module` (`"ios": { "useCocoaPods": false }` in its app config), has no CocoaPods step. There, `pod install` stops with `This app uses Swift Package Manager for React Native (... has .spm-injected.json), so pod install would break the Xcode project`. Use the app's SwiftPM workflow instead. `scripts/spm/README.md` in the installed `expo` package describes it. It names `node <path to react-native>/scripts/setup-apple-spm.js update`, run from the app root, for added, removed, or changed flavored Expo frameworks.
 5. Restart Xcode after swapping a macro plugin binary; cleaning DerivedData alone may not reload it.
 6. Build the example app and execute existing JS/TS behavior tests.
 
 Do not report a migration complete based only on `swift:check`, `swift:expand`, or textual expansion tests.
+
+### Android build
+
+Use the host app's Android directory and adapt the Gradle project name, variant, and available test tasks. These commands target the [example module](example.md) in a Gradle project named `:expo-downloader`.
+
+```sh
+./gradlew projects
+./gradlew :expo-downloader:compileDebugKotlin :expo-downloader:testDebugUnitTest
+./gradlew :app:assembleDebug
+```
+
+If the module also ships a prebuilt AAR, confirm Gradle builds the edited sources. Check `expo.autolinking.android.buildFromSource` in the app's `package.json`. A library compile alone cannot verify app-level discovery.
+
+If a module is missing, check both the library's `v2` flag and the app's autolinking before changing any JS.
+
+Run the native and JS/TS tests. Launch the rebuilt app and resolve every affected module by its original name. Exercise omitted arguments, error codes, property writes, repeated constant reads, event payloads, and teardown. Construct and release shared objects. For views, render the existing wrapper, update and remove props, and check events and ref methods.

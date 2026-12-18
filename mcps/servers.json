@@ -14,6 +14,13 @@
         "chrome-devtools-mcp@latest",
         "--no-usage-statistics"
       ]
+    },
+    "open-pencil": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@open-pencil/mcp"
+      ]
     }
   }
 }
